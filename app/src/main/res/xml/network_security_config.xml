@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- SMB uses raw TCP, not HTTP, so this only affects HTTP traffic. Block cleartext HTTP. -->
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
