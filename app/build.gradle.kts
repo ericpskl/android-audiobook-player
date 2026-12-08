@@ -17,6 +17,20 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        // CI passes a fixed debug key so every APK can update the installed app.
+        // Local builds fall back to the usual ~/.android/debug.keystore.
+        getByName("debug") {
+            val ci = System.getenv("AUDIOBOOKS_DEBUG_KEYSTORE")?.let(::file)
+            if (ci != null && ci.isFile) {
+                storeFile = ci
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true

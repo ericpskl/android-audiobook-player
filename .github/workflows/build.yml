@@ -21,22 +21,28 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       # Sign every build with the same debug key so new APKs install over old ones
-      # and keep the app's data. Without the secret, Gradle makes a throwaway key.
+      # and keep the app's data. app/build.gradle.kts reads AUDIOBOOKS_DEBUG_KEYSTORE.
+      # Without the secret, Gradle makes a throwaway key.
       - name: Restore stable debug signing key
         env:
           DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_B64" ]; then
-            mkdir -p ~/.android
+            ks="$RUNNER_TEMP/debug.keystore"
             # Keep only base64 characters: secrets set from Windows can carry a BOM, CRLF or UTF-16 bytes.
-            printf '%s' "$DEBUG_KEYSTORE_B64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > ~/.android/debug.keystore
-            keytool -list -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey > /dev/null
+            printf '%s' "$DEBUG_KEYSTORE_B64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > "$ks"
+            keytool -list -v -keystore "$ks" -storepass android -alias androiddebugkey | grep -i "SHA256:"
+            echo "AUDIOBOOKS_DEBUG_KEYSTORE=$ks" >> "$GITHUB_ENV"
             echo "Using stable debug key"
           else
             echo "::warning::DEBUG_KEYSTORE_B64 secret not set; APK is signed with a new key and will not update an existing install"
           fi
       - name: Build debug APK and run unit tests
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
+      - name: Show APK signing certificate
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs app/build/outputs/apk/debug/*.apk | grep -i "SHA-256"
       - uses: actions/upload-artifact@v4
         with:
           name: audiobooks-debug-apk
