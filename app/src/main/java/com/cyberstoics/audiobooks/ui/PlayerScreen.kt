@@ -2,6 +2,8 @@ package com.cyberstoics.audiobooks.ui
 
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -118,7 +120,8 @@ fun PlayerScreen(vm: MainViewModel) {
             return@Scaffold
         }
         Column(
-            Modifier.padding(padding).fillMaxSize().padding(horizontal = 24.dp),
+            // Scrolls so long book and chapter names are never cut off.
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(8.dp))
@@ -126,15 +129,14 @@ fun PlayerScreen(vm: MainViewModel) {
             Spacer(Modifier.height(20.dp))
             Text(
                 player.bookTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
             player.author?.let { Text(it, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center) }
             if (player.chapterCount > 1) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "${player.chapterTitle} (${player.chapterIndex + 1} of ${player.chapterCount})",
-                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
                 )
             }
 
@@ -302,7 +304,7 @@ private fun ChaptersDialog(tracks: List<TrackEntity>, current: Int, onDismiss: (
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            t.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            t.title, Modifier.weight(1f),
                             color = if (index == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             fontWeight = if (index == current) FontWeight.Bold else FontWeight.Normal,
                         )

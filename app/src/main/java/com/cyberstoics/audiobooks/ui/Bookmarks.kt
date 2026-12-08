@@ -92,7 +92,7 @@ fun BookmarksDialog(
                                 Text(
                                     bookmarkPlace(tracks, b.trackIndex, b.positionMs),
                                     style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    
                                 )
                                 if (b.comment.isNotBlank()) {
                                     Text(b.comment, style = MaterialTheme.typography.bodyMedium)

@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -319,7 +320,7 @@ private fun BookList(
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            book.title, style = MaterialTheme.typography.titleMedium, maxLines = 5, overflow = TextOverflow.Ellipsis,
                             color = if (book.id == currentBookId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         )
                         book.author?.let {
@@ -369,6 +370,7 @@ fun Cover(file: File?, sizeDp: Int) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MiniPlayer(player: PlayerUi, onOpen: () -> Unit, onToggle: () -> Unit) {
     Surface(tonalElevation = 3.dp) {
@@ -385,8 +387,11 @@ private fun MiniPlayer(player: PlayerUi, onOpen: () -> Unit, onToggle: () -> Uni
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(player.bookTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(player.chapterTitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Long names scroll sideways so the whole title can be read.
+                    Text(player.bookTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.basicMarquee())
+                    if (player.chapterTitle != player.bookTitle) {
+                        Text(player.chapterTitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, modifier = Modifier.basicMarquee())
+                    }
                 }
                 IconButton(onClick = onToggle) {
                     Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (player.isPlaying) "Pause" else "Play")

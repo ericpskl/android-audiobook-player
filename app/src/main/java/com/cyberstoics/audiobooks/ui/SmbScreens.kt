@@ -288,7 +288,7 @@ fun SmbBrowseScreen(vm: MainViewModel, serverId: String, path: String) {
                                 )
                                 Spacer(Modifier.width(16.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(e.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(e.name)
                                     if (!e.isDirectory) Text(formatSize(e.size), style = MaterialTheme.typography.bodySmall)
                                 }
                                 IconButton(onClick = { confirm = e }) { Icon(Icons.Default.Download, "Import") }
