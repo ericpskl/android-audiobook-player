@@ -17,6 +17,9 @@ object ChapterNaming {
     )
     private val TRAILING_NUMBER = Regex("""^(.*?\D)\s*#?\d+\s*$""")
 
+    /** "Series Book 2" or "Vol. 3" names a separate book in a series, not a chapter. */
+    private val VOLUME_SUFFIX = Regex("""(?i)(?<![\p{L}])(book|volume|vol)\s*\.?\s*$""")
+
     /** File name without extension, "[id]" suffix or doubled spaces. */
     fun clean(fileName: String): String =
         MediaFiles.stripExtension(fileName).replace(ID_SUFFIX, "").replace(Regex("""\s+"""), " ").trim()
@@ -28,7 +31,7 @@ object ChapterNaming {
     fun seriesKey(fileName: String): String? {
         val name = clean(fileName)
         val key = CHAPTER_WORD.find(name)?.let { name.substring(0, it.range.first) }
-            ?: TRAILING_NUMBER.find(name)?.groupValues?.get(1)
+            ?: TRAILING_NUMBER.find(name)?.groupValues?.get(1)?.takeUnless { VOLUME_SUFFIX.containsMatchIn(it) }
         return key?.trim { it in SEPARATORS }?.takeIf { it.length >= 2 }
     }
 
@@ -64,6 +67,8 @@ object ChapterNaming {
         // Cut back to a separator so a word or number is never split ("Lecture 1" vs "Lecture 10").
         val cut = prefix.indexOfLast { it in SEPARATORS }
         prefix = if (cut >= 0) prefix.substring(0, cut + 1) else ""
+        // Keep the chapter word: "Lecture 1 - Intro", not "1 - Intro".
+        CHAPTER_WORD.find(cleaned.first())?.let { m -> if (m.range.first < prefix.length) prefix = prefix.substring(0, m.range.first) }
         if (prefix.trim { it in SEPARATORS }.length < 4) return null
         return cleaned.map { s ->
             s.substring(prefix.length).trim { it in SEPARATORS }.ifEmpty { s }
