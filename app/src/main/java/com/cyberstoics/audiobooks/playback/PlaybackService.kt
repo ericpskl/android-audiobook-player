@@ -237,8 +237,10 @@ class PlaybackService : MediaLibraryService() {
             val children: List<MediaItem> = when (parentId) {
                 MediaIds.ROOT -> listOf(
                     items.folder(MediaIds.CONTINUE, "Continue listening", MediaMetadata.MEDIA_TYPE_FOLDER_AUDIO_BOOKS),
+                    items.folder(MediaIds.FAVORITES, "Favorites", MediaMetadata.MEDIA_TYPE_FOLDER_AUDIO_BOOKS),
                     items.folder(MediaIds.ALL_BOOKS, "All books", MediaMetadata.MEDIA_TYPE_FOLDER_AUDIO_BOOKS),
                 )
+                MediaIds.FAVORITES -> library.favorites().map { items.book(it) }
                 MediaIds.RECENT_ROOT -> library.lastPlayed()?.let { listOf(items.book(it)) }.orEmpty()
                 MediaIds.CONTINUE -> library.recentBooks(10).filter { !it.finished }.map { items.book(it) }
                 MediaIds.ALL_BOOKS -> library.allBooks().map { items.book(it) }

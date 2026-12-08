@@ -6,6 +6,7 @@ object MediaIds {
     const val RECENT_ROOT = "recent_root" // Used by system media resumption.
     const val CONTINUE = "continue"
     const val ALL_BOOKS = "all"
+    const val FAVORITES = "favorites"
 
     private const val BOOK = "book:"
     private const val CHAPTER = "chapter:"

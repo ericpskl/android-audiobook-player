@@ -45,12 +45,14 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val libraryUri = c.settings.libraryUri.value ?: return failure("Choose a folder on this phone for the copies first")
         val library = DocumentFile.fromTreeUri(applicationContext, libraryUri) ?: return failure("Library folder is unavailable")
 
-        runCatching { setForeground(foregroundInfo("Checking for new audiobooks", 0, 0)) }
+        runCatching { setForeground(foregroundInfo("Checking Google Drive for new files", 0, 0)) }
+        setProgress(workDataOf(P_PHASE to PHASE_CHECKING))
         return try {
             val plan = ArrayList<Pair<List<String>, Remote>>() // relative folder path, file
             walk(source, DocumentsContract.getTreeDocumentId(source), emptyList(), 0, plan)
             val toCopy = plan.filter { (dirs, f) -> needsCopy(library, dirs, f) }
             val total = toCopy.sumOf { it.second.size }.coerceAtLeast(1)
+            progress = Progress(onPhone = plan.size - toCopy.size, count = toCopy.size, total = total)
             var done = 0L
             var lastScan = SystemClock.elapsedRealtime()
             for ((i, entry) in toCopy.withIndex()) {
@@ -58,16 +60,18 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 val (dirs, f) = entry
                 var dir = library
                 for (d in dirs) dir = findOrCreateDir(dir, d)
-                done = copy(source, f, dir, "${i + 1}/${toCopy.size}: ${f.name}", done, total)
+                progress = progress.copy(index = i + 1, file = f.name, fileDone = 0, fileSize = f.size, done = done)
+                done = copy(source, f, dir, "${i + 1} of ${toCopy.size}: ${f.name}", done, total)
                 // Show finished files right away instead of after the whole sync, which can take hours.
                 if (SystemClock.elapsedRealtime() - lastScan > RESCAN_INTERVAL_MS) {
                     c.library.scan()
                     lastScan = SystemClock.elapsedRealtime()
                 }
             }
+            setProgress(workDataOf(P_PHASE to PHASE_SCANNING, P_COUNT to toCopy.size))
             c.settings.setLastSyncAt(System.currentTimeMillis())
             c.library.scan()
-            Result.success(workDataOf(KEY_COPIED to toCopy.size))
+            Result.success(workDataOf(KEY_COPIED to toCopy.size, KEY_BYTES to done, P_ON_PHONE to progress.onPhone))
         } catch (e: SecurityException) {
             failure("Access to the cloud folder was lost. Pick it again in Settings.")
         } catch (e: Exception) {
@@ -111,21 +115,31 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val dest = dir.createFile("application/octet-stream", partialName)
             ?: throw IllegalStateException("Cannot create $name")
         var done = doneBefore
+        var fileDone = 0L
         val resolver = applicationContext.contentResolver
         try {
             resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, f.id))!!.use { input ->
                 resolver.openOutputStream(dest.uri, "w")!!.use { out ->
                     val buffer = ByteArray(256 * 1024)
-                    var lastReport = 0L
+                    var lastReportAt = 0L
+                    var rateFromBytes = done
+                    var rateFromTime = SystemClock.elapsedRealtime()
+                    report(done, fileDone, 0)
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
                         out.write(buffer, 0, n)
                         done += n
-                        if (done - lastReport > 2 * 1024 * 1024) {
-                            lastReport = done
+                        fileDone += n
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastReportAt >= 1000) {
+                            lastReportAt = now
+                            // Speed over the last few seconds, in bytes per second.
+                            val elapsed = (now - rateFromTime).coerceAtLeast(1)
+                            val rate = (done - rateFromBytes) * 1000 / elapsed
+                            if (elapsed > 5000) { rateFromBytes = done; rateFromTime = now }
+                            report(done, fileDone, rate)
                             val pct = ((done * 100) / total).toInt().coerceIn(0, 100)
-                            setProgress(workDataOf(ImportWorker.PROGRESS_LABEL to label, ImportWorker.PROGRESS_PERCENT to pct))
                             runCatching { setForeground(foregroundInfo(label, pct, 100)) }
                         }
                         if (isStopped) throw InterruptedException("Stopped")
@@ -142,6 +156,25 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             throw IllegalStateException("Cannot rename downloaded $name")
         }
         return done
+    }
+
+    /** Snapshot of what the sync is doing, shown in the library screen. */
+    private data class Progress(
+        val onPhone: Int = 0, val count: Int = 0, val index: Int = 0, val file: String = "",
+        val fileDone: Long = 0, val fileSize: Long = 0, val done: Long = 0, val total: Long = 0, val rate: Long = 0,
+    )
+    private var progress = Progress()
+
+    private suspend fun report(done: Long, fileDone: Long, rate: Long) {
+        progress = progress.copy(done = done, fileDone = fileDone, rate = rate)
+        val p = progress
+        setProgress(
+            workDataOf(
+                P_PHASE to PHASE_DOWNLOADING, P_FILE to p.file, P_INDEX to p.index, P_COUNT to p.count,
+                P_FILE_DONE to p.fileDone, P_FILE_SIZE to p.fileSize, P_DONE to p.done, P_TOTAL to p.total,
+                P_RATE to p.rate, P_ON_PHONE to p.onPhone,
+            )
+        )
     }
 
     private fun findOrCreateDir(parent: DocumentFile, name: String): DocumentFile =
@@ -175,6 +208,20 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     companion object {
         const val TAG = "sync"
         const val KEY_COPIED = "copied"
+        const val KEY_BYTES = "bytes"
+        const val P_PHASE = "phase"
+        const val P_FILE = "file"
+        const val P_INDEX = "index"
+        const val P_COUNT = "count"
+        const val P_FILE_DONE = "file_done"
+        const val P_FILE_SIZE = "file_size"
+        const val P_DONE = "done"
+        const val P_TOTAL = "total"
+        const val P_RATE = "rate"
+        const val P_ON_PHONE = "on_phone"
+        const val PHASE_CHECKING = "checking"
+        const val PHASE_DOWNLOADING = "downloading"
+        const val PHASE_SCANNING = "scanning"
         private const val NOW = "cloud-sync-now"
         private const val PERIODIC = "cloud-sync-periodic"
         private const val CHANNEL = "sync"

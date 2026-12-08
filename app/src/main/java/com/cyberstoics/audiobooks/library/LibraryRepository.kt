@@ -66,6 +66,9 @@ class LibraryRepository(
 
     suspend fun resetProgress(bookId: String) = dao.resetProgress(bookId)
 
+    suspend fun setFavorite(bookId: String, favorite: Boolean) = dao.setFavorite(bookId, favorite)
+    suspend fun favorites() = dao.favorites()
+
     fun observeBookmarks(bookId: String) = dao.observeBookmarks(bookId)
     suspend fun addBookmark(bookId: String, trackIndex: Int, positionMs: Long, comment: String) =
         dao.insertBookmark(BookmarkEntity(bookId = bookId, trackIndex = trackIndex, positionMs = positionMs, comment = comment.trim()))

@@ -1,5 +1,6 @@
 package com.cyberstoics.audiobooks.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -28,6 +29,8 @@ data class BookEntity(
     val lastPlayedAt: Long = 0,
     val addedAt: Long = System.currentTimeMillis(),
     val finished: Boolean = false,
+    /** Starred by the user; shown first and under the Favorites filter. */
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
 )
 
 @Entity(

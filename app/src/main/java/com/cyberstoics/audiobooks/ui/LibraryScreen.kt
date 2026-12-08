@@ -57,6 +57,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +88,7 @@ fun LibraryScreen(vm: MainViewModel) {
     val scan by vm.library.scanState.collectAsState()
     val importStatus by vm.importStatus.collectAsState()
     val player by vm.player.collectAsState()
+    val syncStatus by vm.syncStatus.collectAsState()
 
     var importMenu by remember { mutableStateOf(false) }
     var pendingDocs by remember { mutableStateOf<List<Uri>?>(null) }
@@ -109,6 +118,10 @@ fun LibraryScreen(vm: MainViewModel) {
                 title = { Text("Audiobooks") },
                 actions = {
                     if (libraryUri != null) {
+                        // Sync pulls new books from Google Drive; without a Drive folder it opens Settings to pick one.
+                        IconButton(onClick = { if (syncUri != null) vm.syncNow() else vm.navigate(Screen.Settings) }) {
+                            Icon(Icons.Default.Sync, "Sync with Google Drive")
+                        }
                         IconButton(onClick = { vm.library.scanAsync() }) { Icon(Icons.Default.Refresh, "Rescan library") }
                         Box {
                             IconButton(onClick = { importMenu = true }) { Icon(Icons.Default.Add, "Import audiobooks") }
@@ -138,6 +151,7 @@ fun LibraryScreen(vm: MainViewModel) {
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            SyncPanel(syncStatus, onDismiss = vm::dismissSyncResult)
             StatusBanners(scan, importStatus, onDismissImportError = vm::dismissImportError)
             when {
                 libraryUri == null || !vm.library.hasLibraryAccess() -> Onboarding(
@@ -155,8 +169,10 @@ fun LibraryScreen(vm: MainViewModel) {
                     books = books,
                     coversDir = vm.library.covers.directory,
                     currentBookId = player.bookId,
+                    onOpen = { vm.navigate(Screen.BookDetail(it.id)) },
                     onPlay = { vm.playBook(it.id); vm.navigate(Screen.Player) },
                     onPlayFromStart = { vm.playBook(it.id, fromStart = true); vm.navigate(Screen.Player) },
+                    onToggleFavorite = { vm.setFavorite(it.id, !it.favorite) },
                 )
             }
         }
@@ -295,25 +311,65 @@ private fun BookList(
     books: List<BookEntity>,
     coversDir: File,
     currentBookId: String?,
+    onOpen: (BookEntity) -> Unit,
     onPlay: (BookEntity) -> Unit,
     onPlayFromStart: (BookEntity) -> Unit,
+    onToggleFavorite: (BookEntity) -> Unit,
 ) {
     var menuFor by remember { mutableStateOf<String?>(null) }
-    // In progress first (most recent on top), then unstarted, then finished.
-    val sorted = remember(books) {
-        books.sortedWith(
-            compareBy<BookEntity> { if (it.finished) 2 else if (it.lastPlayedAt > 0) 0 else 1 }
-                .thenByDescending { it.lastPlayedAt }
-        )
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    // Favorites first, then in progress (most recent on top), then unstarted, then finished.
+    val sorted = remember(books, favoritesOnly, query) {
+        val q = query.trim()
+        books
+            .filter { !favoritesOnly || it.favorite }
+            .filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.author?.contains(q, ignoreCase = true) == true }
+            .sortedWith(
+                compareByDescending<BookEntity> { it.favorite }
+                    .thenBy { if (it.finished) 2 else if (it.lastPlayedAt > 0) 0 else 1 }
+                    .thenByDescending { it.lastPlayedAt }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            )
     }
+    val favoriteCount = books.count { it.favorite }
     LazyColumn(Modifier.fillMaxSize()) {
+        item(key = "filters") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search titles and authors") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear search") }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false }, label = { Text("All (${books.size})") })
+                    FilterChip(
+                        selected = favoritesOnly,
+                        onClick = { favoritesOnly = true },
+                        label = { Text("Favorites ($favoriteCount)") },
+                        leadingIcon = { Icon(Icons.Default.Star, null, Modifier.size(18.dp)) },
+                    )
+                }
+                if (favoritesOnly && favoriteCount == 0) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("No favorites yet. Tap the star on a book to add it.", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
         items(sorted, key = { it.id }) { book ->
             Box {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .combinedClickable(onClick = { onPlay(book) }, onLongClick = { menuFor = book.id })
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .combinedClickable(onClick = { onOpen(book) }, onLongClick = { menuFor = book.id })
+                        .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Cover(book.coverFile?.let { File(coversDir, it) }, 64)
@@ -341,9 +397,26 @@ private fun BookList(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(onClick = { onToggleFavorite(book) }) {
+                            Icon(
+                                if (book.favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                if (book.favorite) "Remove from favorites" else "Add to favorites",
+                                tint = if (book.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { onPlay(book) }) {
+                            Icon(Icons.Default.PlayCircle, if (book.lastPlayedAt > 0) "Resume" else "Play")
+                        }
+                    }
                 }
                 DropdownMenu(expanded = menuFor == book.id, onDismissRequest = { menuFor = null }) {
+                    DropdownMenuItem(text = { Text("Details") }, onClick = { menuFor = null; onOpen(book) })
                     DropdownMenuItem(text = { Text("Play from beginning") }, onClick = { menuFor = null; onPlayFromStart(book) })
+                    DropdownMenuItem(
+                        text = { Text(if (book.favorite) "Remove from favorites" else "Add to favorites") },
+                        onClick = { menuFor = null; onToggleFavorite(book) },
+                    )
                 }
             }
         }
