@@ -28,7 +28,9 @@ jobs:
         run: |
           if [ -n "$DEBUG_KEYSTORE_B64" ]; then
             mkdir -p ~/.android
-            echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            # Keep only base64 characters: secrets set from Windows can carry a BOM, CRLF or UTF-16 bytes.
+            printf '%s' "$DEBUG_KEYSTORE_B64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > ~/.android/debug.keystore
+            keytool -list -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey > /dev/null
             echo "Using stable debug key"
           else
             echo "::warning::DEBUG_KEYSTORE_B64 secret not set; APK is signed with a new key and will not update an existing install"
