@@ -146,7 +146,7 @@ class LibraryRepository(
             when {
                 child.isDir && depth < MAX_DEPTH ->
                     collectAudio(tree, child, "$prefix${child.name}/", depth + 1, into)
-                !child.isDir && MediaFiles.isAudio(child.name, child.mime) ->
+                !child.isDir && MediaFiles.isPlayable(child.name, child.mime) ->
                     into += "$prefix${child.name}" to child
             }
         }
@@ -162,7 +162,7 @@ class LibraryRepository(
                 if (audio.isEmpty()) continue
                 val images = listChildren(tree, child.id).filter { !it.isDir && MediaFiles.isImage(it.name, it.mime) }
                 found += FoundBook(child.name, child.name, audio, images)
-            } else if (MediaFiles.isAudio(child.name, child.mime)) {
+            } else if (MediaFiles.isPlayable(child.name, child.mime)) {
                 found += FoundBook(child.name, MediaFiles.stripExtension(child.name), listOf(child.name to child), emptyList())
             }
         }
@@ -214,6 +214,12 @@ class LibraryRepository(
                 val image = MediaFiles.pickCover(book.images) { it.name }
                 val saved = image?.let { covers.saveFromUri(bookId, DocumentsContract.buildDocumentUriUsingTree(tree, it.id)) } == true
                 if (!saved) embeddedArt?.let { covers.saveFromBytes(bookId, it) }
+                // Video with no cover image or embedded art: use a frame from the first file.
+                if (!covers.exists(bookId)) {
+                    sorted.firstOrNull()?.second?.takeIf { MediaFiles.isVideo(it.name, it.mime) }?.let { doc ->
+                        videoFrame(DocumentsContract.buildDocumentUriUsingTree(tree, doc.id))?.let { covers.saveBitmap(bookId, it) }
+                    }
+                }
             }
 
             // A single-file book is better titled by its album tag than its file name.
@@ -269,6 +275,21 @@ class LibraryRepository(
         } catch (e: Exception) {
             Log.w(TAG, "Could not read metadata for $uri", e)
             TrackMeta(0L, null, null, null, null)
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun videoFrame(uri: Uri): android.graphics.Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val durationUs = (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000
+            // A frame 10% in is less likely to be a black title card than the first frame.
+            retriever.getFrameAtTime(durationUs / 10, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not grab a video frame for $uri", e)
+            null
         } finally {
             runCatching { retriever.release() }
         }

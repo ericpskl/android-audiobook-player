@@ -34,6 +34,15 @@ class NaturalOrderTest {
     }
 
     @Test
+    fun videoFilesArePlayable() {
+        assertTrue(MediaFiles.isPlayable("Lecture 01.mkv", null))
+        assertTrue(MediaFiles.isPlayable("talk.webm", null))
+        assertTrue(MediaFiles.isPlayable("clip.bin", "video/mp4"))
+        assertTrue(MediaFiles.isVideo("movie.MP4", null))
+        assertTrue(!MediaFiles.isPlayable("notes.txt", "text/plain"))
+    }
+
+    @Test
     fun mediaIdsRoundTrip() {
         val id = MediaFiles.bookId("Dune")
         assertEquals(MediaIds.Track(id, 3), MediaIds.parse(MediaIds.track(id, 3)))

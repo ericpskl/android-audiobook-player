@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -222,7 +223,7 @@ fun SmbBrowseScreen(vm: MainViewModel, serverId: String, path: String) {
             try {
                 SmbSession.open(server, store.password(server)).use { smb ->
                     val entries = smb.list(path)
-                        .filter { it.isDirectory || MediaFiles.isAudio(it.name, null) }
+                        .filter { it.isDirectory || MediaFiles.isPlayable(it.name, null) }
                         .sortedWith(compareBy<SmbEntry> { !it.isDirectory }.thenComparator { a, b ->
                             com.cyberstoics.audiobooks.library.NaturalOrder.compare(a.name, b.name)
                         })
@@ -265,7 +266,7 @@ fun SmbBrowseScreen(vm: MainViewModel, serverId: String, path: String) {
                     TextButton(onClick = { reload++ }) { Text("Try again") }
                 }
                 is Listing.Loaded -> if (l.entries.isEmpty()) {
-                    Text("No folders or audio files here.", Modifier.padding(24.dp))
+                    Text("No folders, audio or video files here.", Modifier.padding(24.dp))
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
                         items(l.entries, key = { it.path }) { e ->
@@ -277,7 +278,14 @@ fun SmbBrowseScreen(vm: MainViewModel, serverId: String, path: String) {
                                     .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(if (e.isDirectory) Icons.Default.Folder else Icons.Default.AudioFile, null)
+                                Icon(
+                                    when {
+                                        e.isDirectory -> Icons.Default.Folder
+                                        MediaFiles.isVideo(e.name, null) -> Icons.Default.VideoFile
+                                        else -> Icons.Default.AudioFile
+                                    },
+                                    null,
+                                )
                                 Spacer(Modifier.width(16.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(e.name, maxLines = 2, overflow = TextOverflow.Ellipsis)

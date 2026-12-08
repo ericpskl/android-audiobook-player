@@ -71,6 +71,13 @@ class PlaybackService : MediaLibraryService() {
             .setSeekForwardIncrementMs(c.settings.skipForwardSeconds.value * 1000L)
             .build()
         player.playbackParameters = PlaybackParameters(c.settings.playbackSpeed.value)
+        // Video files play as audio only: the video and subtitle tracks are never selected,
+        // so no video decoder runs and no surface is needed, and battery use matches audio.
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .setTrackTypeDisabled(C.TRACK_TYPE_IMAGE, true)
+            .build()
         player.addListener(progressListener)
         c.sleepTimer.attach(player)
 

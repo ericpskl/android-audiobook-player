@@ -115,7 +115,7 @@ fun LibraryScreen(vm: MainViewModel) {
                                     leadingIcon = { Icon(Icons.Default.Cloud, null) },
                                     onClick = {
                                         importMenu = false
-                                        pickDocs.launch(arrayOf("audio/*", "video/mp4", "application/octet-stream", "image/*"))
+                                        pickDocs.launch(arrayOf("audio/*", "video/*", "application/octet-stream", "image/*"))
                                     },
                                 )
                             }
@@ -135,7 +135,7 @@ fun LibraryScreen(vm: MainViewModel) {
                 libraryUri == null || !vm.library.hasLibraryAccess() -> EmptyState(
                     title = "Choose your audiobook folder",
                     body = "Pick the folder that holds your audiobooks. It can be on internal storage, an SD card or a USB drive. " +
-                        "Each sub-folder is one book, and single .m4b or .mp3 files work too.",
+                        "Each sub-folder is one book, and single .m4b or .mp3 files work too. Video files play as audio only.",
                     action = "Choose folder",
                     onAction = { pickFolder.launch(null) },
                 )
