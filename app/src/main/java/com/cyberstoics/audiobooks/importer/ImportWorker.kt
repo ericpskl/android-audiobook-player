@@ -121,8 +121,9 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 done += item.size
                 continue // Already imported.
             }
-            existing?.delete()
-            val dest = dir.createFile("application/octet-stream", fileName)
+            val partialName = ".$fileName.partial"
+            dir.findFile(partialName)?.delete()
+            val dest = dir.createFile("application/octet-stream", partialName)
                 ?: throw IllegalStateException("Cannot create $fileName")
             val label = "${i + 1}/${items.size}: $fileName"
             try {
@@ -145,6 +146,11 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             } catch (e: Exception) {
                 dest.delete() // Do not leave a partial file behind.
                 throw e
+            }
+            existing?.delete()
+            if (!dest.renameTo(fileName)) {
+                dest.delete()
+                throw IllegalStateException("Cannot rename downloaded $fileName")
             }
         }
         applicationContext.container.library.scan()

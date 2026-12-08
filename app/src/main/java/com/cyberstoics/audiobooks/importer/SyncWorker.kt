@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import androidx.core.app.NotificationCompat
@@ -51,12 +52,18 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             val toCopy = plan.filter { (dirs, f) -> needsCopy(library, dirs, f) }
             val total = toCopy.sumOf { it.second.size }.coerceAtLeast(1)
             var done = 0L
+            var lastScan = SystemClock.elapsedRealtime()
             for ((i, entry) in toCopy.withIndex()) {
                 if (isStopped) return Result.retry()
                 val (dirs, f) = entry
                 var dir = library
                 for (d in dirs) dir = findOrCreateDir(dir, d)
                 done = copy(source, f, dir, "${i + 1}/${toCopy.size}: ${f.name}", done, total)
+                // Show finished files right away instead of after the whole sync, which can take hours.
+                if (SystemClock.elapsedRealtime() - lastScan > RESCAN_INTERVAL_MS) {
+                    c.library.scan()
+                    lastScan = SystemClock.elapsedRealtime()
+                }
             }
             c.settings.setLastSyncAt(System.currentTimeMillis())
             c.library.scan()
@@ -97,8 +104,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     private suspend fun copy(tree: Uri, f: Remote, dir: DocumentFile, label: String, doneBefore: Long, total: Long): Long {
         val name = MediaFiles.safeFileName(f.name)
-        dir.findFile(name)?.delete()
-        val dest = dir.createFile("application/octet-stream", name) ?: throw IllegalStateException("Cannot create $name")
+        // Download under a hidden temporary name, then rename. The library scan skips dot-files,
+        // so a half-copied file never shows up as a broken book.
+        val partialName = ".$name.partial"
+        dir.findFile(partialName)?.delete()
+        val dest = dir.createFile("application/octet-stream", partialName)
+            ?: throw IllegalStateException("Cannot create $name")
         var done = doneBefore
         val resolver = applicationContext.contentResolver
         try {
@@ -124,6 +135,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         } catch (e: Exception) {
             dest.delete() // Never leave a partial file; it is copied again next time.
             throw e
+        }
+        dir.findFile(name)?.delete()
+        if (!dest.renameTo(name)) {
+            dest.delete()
+            throw IllegalStateException("Cannot rename downloaded $name")
         }
         return done
     }
@@ -164,6 +180,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         private const val CHANNEL = "sync"
         private const val NOTIFICATION_ID = 4202
         private const val MAX_DEPTH = 4
+        private const val RESCAN_INTERVAL_MS = 30_000L
 
         private fun constraints(context: Context): Constraints {
             val mobile = context.container.settings.syncOnMobileData.value
