@@ -35,6 +35,18 @@ class CoverStore(private val context: Context) {
         tmp.renameTo(fileFor(bookId))
     }.getOrDefault(false)
 
+    fun saveBitmap(bookId: String, bitmap: Bitmap): Boolean = runCatching {
+        val scale = MAX_SIZE.toFloat() / maxOf(bitmap.width, bitmap.height)
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
+        } else bitmap
+        val tmp = File(directory, "$bookId.tmp")
+        tmp.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        if (scaled !== bitmap) scaled.recycle()
+        bitmap.recycle()
+        tmp.renameTo(fileFor(bookId))
+    }.getOrDefault(false)
+
     fun delete(bookId: String) {
         fileFor(bookId).delete()
     }

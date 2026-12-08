@@ -25,6 +25,31 @@ class Settings(context: Context) {
     private val _speed = MutableStateFlow(prefs.getFloat(KEY_SPEED, 1.0f))
     val playbackSpeed: StateFlow<Float> = _speed.asStateFlow()
 
+    /** Cloud folder (for example on Google Drive) that is copied into the library. */
+    private val _syncSourceUri = MutableStateFlow(prefs.getString(KEY_SYNC_SOURCE, null)?.let(Uri::parse))
+    val syncSourceUri: StateFlow<Uri?> = _syncSourceUri.asStateFlow()
+
+    private val _syncOnMobileData = MutableStateFlow(prefs.getBoolean(KEY_SYNC_MOBILE, false))
+    val syncOnMobileData: StateFlow<Boolean> = _syncOnMobileData.asStateFlow()
+
+    private val _lastSyncAt = MutableStateFlow(prefs.getLong(KEY_LAST_SYNC, 0L))
+    val lastSyncAt: StateFlow<Long> = _lastSyncAt.asStateFlow()
+
+    fun setSyncSourceUri(uri: Uri?) {
+        prefs.edit().putString(KEY_SYNC_SOURCE, uri?.toString()).apply()
+        _syncSourceUri.value = uri
+    }
+
+    fun setSyncOnMobileData(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SYNC_MOBILE, value).apply()
+        _syncOnMobileData.value = value
+    }
+
+    fun setLastSyncAt(time: Long) {
+        prefs.edit().putLong(KEY_LAST_SYNC, time).apply()
+        _lastSyncAt.value = time
+    }
+
     fun setLibraryUri(uri: Uri) {
         prefs.edit().putString(KEY_LIBRARY, uri.toString()).apply()
         _libraryUri.value = uri
@@ -56,5 +81,8 @@ class Settings(context: Context) {
         const val KEY_SKIP_BACK = "skip_back_seconds"
         const val KEY_SKIP_FORWARD = "skip_forward_seconds"
         const val KEY_SPEED = "playback_speed"
+        const val KEY_SYNC_SOURCE = "sync_source_tree_uri"
+        const val KEY_SYNC_MOBILE = "sync_on_mobile_data"
+        const val KEY_LAST_SYNC = "last_sync_at"
     }
 }

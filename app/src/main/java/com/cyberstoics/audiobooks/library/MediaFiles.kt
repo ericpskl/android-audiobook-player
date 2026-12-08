@@ -4,7 +4,12 @@ import java.security.MessageDigest
 
 object MediaFiles {
     private val audioExtensions = setOf(
-        "mp3", "m4a", "m4b", "aac", "ogg", "oga", "opus", "flac", "wav", "mka", "wma", "mp4",
+        "mp3", "m4a", "m4b", "aac", "ogg", "oga", "opus", "flac", "wav", "mka", "wma",
+    )
+
+    /** Video containers ExoPlayer can demux. Only their audio track is played. */
+    private val videoExtensions = setOf(
+        "mp4", "m4v", "mkv", "webm", "mov", "avi", "3gp", "ts", "m2ts", "flv",
     )
     private val imageExtensions = setOf("jpg", "jpeg", "png", "webp")
     private val preferredCoverNames = listOf("cover", "folder", "front", "albumart")
@@ -13,6 +18,12 @@ object MediaFiles {
 
     fun isAudio(name: String, mime: String?): Boolean =
         mime?.startsWith("audio/") == true || extension(name) in audioExtensions
+
+    fun isVideo(name: String, mime: String?): Boolean =
+        mime?.startsWith("video/") == true || extension(name) in videoExtensions
+
+    /** Anything the player can listen to: audio files, and video files played as audio only. */
+    fun isPlayable(name: String, mime: String?): Boolean = isAudio(name, mime) || isVideo(name, mime)
 
     fun isImage(name: String, mime: String?): Boolean =
         mime?.startsWith("image/") == true || extension(name) in imageExtensions

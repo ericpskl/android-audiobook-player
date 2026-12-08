@@ -2,6 +2,8 @@ package com.cyberstoics.audiobooks.ui
 
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -56,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cyberstoics.audiobooks.data.BookmarkEntity
 import com.cyberstoics.audiobooks.data.TrackEntity
 import com.cyberstoics.audiobooks.playback.SleepState
 import kotlinx.coroutines.delay
@@ -78,6 +83,12 @@ fun PlayerScreen(vm: MainViewModel) {
     val skipForward by vm.settings.skipForwardSeconds.collectAsState()
 
     var showChapters by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    // Position captured when the bookmark button is tapped, so typing a note doesn't move it.
+    var newBookmark by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+    var editing by remember { mutableStateOf<BookmarkEntity?>(null) }
+    val bookmarks by remember(bookId) { bookId?.let { vm.library.observeBookmarks(it) } ?: flowOf(emptyList()) }
+        .collectAsState(initial = emptyList())
     var speedMenu by remember { mutableStateOf(false) }
     var sleepMenu by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
@@ -89,6 +100,12 @@ fun PlayerScreen(vm: MainViewModel) {
                 title = {},
                 navigationIcon = { IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
+                    if (bookId != null) {
+                        IconButton(onClick = { newBookmark = player.chapterIndex to player.positionMs }) {
+                            Icon(Icons.Default.BookmarkAdd, "Add bookmark")
+                        }
+                        IconButton(onClick = { showBookmarks = true }) { Icon(Icons.Default.Bookmarks, "Bookmarks") }
+                    }
                     if (player.chapterCount > 1) {
                         IconButton(onClick = { showChapters = true }) { Icon(Icons.AutoMirrored.Filled.List, "Chapters") }
                     }
@@ -103,7 +120,8 @@ fun PlayerScreen(vm: MainViewModel) {
             return@Scaffold
         }
         Column(
-            Modifier.padding(padding).fillMaxSize().padding(horizontal = 24.dp),
+            // Scrolls so long book and chapter names are never cut off.
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(8.dp))
@@ -111,15 +129,14 @@ fun PlayerScreen(vm: MainViewModel) {
             Spacer(Modifier.height(20.dp))
             Text(
                 player.bookTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
             player.author?.let { Text(it, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center) }
             if (player.chapterCount > 1) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "${player.chapterTitle} (${player.chapterIndex + 1} of ${player.chapterCount})",
-                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
                 )
             }
 
@@ -214,6 +231,38 @@ fun PlayerScreen(vm: MainViewModel) {
         }
     }
 
+    newBookmark?.let { (track, pos) ->
+        BookmarkNoteDialog(
+            title = "Add bookmark",
+            where = bookmarkPlace(tracks, track, pos),
+            initial = "",
+            onDismiss = { newBookmark = null },
+            onSave = { note ->
+                bookId?.let { vm.addBookmark(it, track, pos, note) }
+                newBookmark = null
+            },
+        )
+    }
+    if (showBookmarks) {
+        BookmarksDialog(
+            bookmarks = bookmarks,
+            tracks = tracks,
+            onDismiss = { showBookmarks = false },
+            onJump = { b -> showBookmarks = false; vm.jumpTo(b.trackIndex, b.positionMs) },
+            onEdit = { b -> editing = b },
+            onDelete = { b -> vm.deleteBookmark(b.id) },
+        )
+    }
+    editing?.let { b ->
+        BookmarkNoteDialog(
+            title = "Edit bookmark",
+            where = bookmarkPlace(tracks, b.trackIndex, b.positionMs),
+            initial = b.comment,
+            onDismiss = { editing = null },
+            onSave = { note -> vm.updateBookmark(b.id, note); editing = null },
+        )
+    }
+
     if (showChapters) {
         ChaptersDialog(tracks, player.chapterIndex, onDismiss = { showChapters = false }) { index ->
             showChapters = false
@@ -255,7 +304,7 @@ private fun ChaptersDialog(tracks: List<TrackEntity>, current: Int, onDismiss: (
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            t.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            t.title, Modifier.weight(1f),
                             color = if (index == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             fontWeight = if (index == current) FontWeight.Bold else FontWeight.Normal,
                         )

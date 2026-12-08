@@ -76,6 +76,24 @@ interface BookDao {
     @Query("SELECT startOffsetMs FROM tracks WHERE bookId = :bookId AND trackIndex = :track")
     suspend fun trackOffset(bookId: String, track: Int): Long?
 
+    @Query("UPDATE books SET favorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: String, favorite: Boolean)
+
+    @Query("SELECT * FROM books WHERE favorite = 1 ORDER BY title COLLATE NOCASE")
+    suspend fun favorites(): List<BookEntity>
+
+    @Query("SELECT * FROM bookmarks WHERE bookId = :bookId ORDER BY trackIndex, positionMs")
+    fun observeBookmarks(bookId: String): Flow<List<BookmarkEntity>>
+
+    @Insert
+    suspend fun insertBookmark(bookmark: BookmarkEntity): Long
+
+    @Query("UPDATE bookmarks SET comment = :comment WHERE id = :id")
+    suspend fun updateBookmarkComment(id: Long, comment: String)
+
+    @Query("DELETE FROM bookmarks WHERE id = :id")
+    suspend fun deleteBookmark(id: Long)
+
     @Query("UPDATE books SET currentTrack = 0, positionMs = 0, listenedMs = 0, finished = 0 WHERE id = :id")
     suspend fun resetProgress(id: String)
 }

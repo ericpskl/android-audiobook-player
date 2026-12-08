@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.room.withTransaction
 import com.cyberstoics.audiobooks.data.AppDatabase
 import com.cyberstoics.audiobooks.data.BookEntity
+import com.cyberstoics.audiobooks.data.BookmarkEntity
 import com.cyberstoics.audiobooks.data.Settings
 import com.cyberstoics.audiobooks.data.TrackEntity
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +66,15 @@ class LibraryRepository(
 
     suspend fun resetProgress(bookId: String) = dao.resetProgress(bookId)
 
+    suspend fun setFavorite(bookId: String, favorite: Boolean) = dao.setFavorite(bookId, favorite)
+    suspend fun favorites() = dao.favorites()
+
+    fun observeBookmarks(bookId: String) = dao.observeBookmarks(bookId)
+    suspend fun addBookmark(bookId: String, trackIndex: Int, positionMs: Long, comment: String) =
+        dao.insertBookmark(BookmarkEntity(bookId = bookId, trackIndex = trackIndex, positionMs = positionMs, comment = comment.trim()))
+    suspend fun updateBookmark(id: Long, comment: String) = dao.updateBookmarkComment(id, comment.trim())
+    suspend fun deleteBookmark(id: Long) = dao.deleteBookmark(id)
+
     /** Called after the user picks a library folder with ACTION_OPEN_DOCUMENT_TREE. */
     fun setLibraryFolder(treeUri: Uri) {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -76,6 +86,19 @@ class LibraryRepository(
         resolver.takePersistableUriPermission(treeUri, flags)
         settings.setLibraryUri(treeUri)
         scanAsync()
+        if (settings.syncSourceUri.value != null) com.cyberstoics.audiobooks.importer.SyncWorker.syncNow(context)
+    }
+
+    /** Called after the user picks a cloud folder (such as Google Drive) to copy books from. */
+    fun setSyncFolder(treeUri: Uri?) {
+        val resolver = context.contentResolver
+        settings.syncSourceUri.value?.takeIf { it != treeUri }?.let { old ->
+            runCatching { resolver.releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        if (treeUri != null) resolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        settings.setSyncSourceUri(treeUri)
+        com.cyberstoics.audiobooks.importer.SyncWorker.schedule(context)
+        if (treeUri != null && settings.libraryUri.value != null) com.cyberstoics.audiobooks.importer.SyncWorker.syncNow(context)
     }
 
     fun hasLibraryAccess(): Boolean {
@@ -146,7 +169,7 @@ class LibraryRepository(
             when {
                 child.isDir && depth < MAX_DEPTH ->
                     collectAudio(tree, child, "$prefix${child.name}/", depth + 1, into)
-                !child.isDir && MediaFiles.isAudio(child.name, child.mime) ->
+                !child.isDir && MediaFiles.isPlayable(child.name, child.mime) ->
                     into += "$prefix${child.name}" to child
             }
         }
@@ -155,6 +178,7 @@ class LibraryRepository(
     private suspend fun doScan(tree: Uri) {
         val rootId = DocumentsContract.getTreeDocumentId(tree)
         val found = ArrayList<FoundBook>()
+        val looseFiles = ArrayList<Doc>()
         for (child in listChildren(tree, rootId)) {
             if (child.isDir) {
                 val audio = ArrayList<Pair<String, Doc>>()
@@ -162,9 +186,15 @@ class LibraryRepository(
                 if (audio.isEmpty()) continue
                 val images = listChildren(tree, child.id).filter { !it.isDir && MediaFiles.isImage(it.name, it.mime) }
                 found += FoundBook(child.name, child.name, audio, images)
-            } else if (MediaFiles.isAudio(child.name, child.mime)) {
-                found += FoundBook(child.name, MediaFiles.stripExtension(child.name), listOf(child.name to child), emptyList())
+            } else if (MediaFiles.isPlayable(child.name, child.mime)) {
+                looseFiles += child
             }
+        }
+        // Loose files that share a name, such as "Course ｜ Lecture 1 …", "Course ｜ Lecture 2 …",
+        // become one book with a chapter per file. Other loose files are books on their own.
+        for ((title, members) in ChapterNaming.group(looseFiles) { it.name }) {
+            val relativePath = if (members.size == 1) members.first().name else "series:${title.lowercase()}"
+            found += FoundBook(relativePath, title, members.map { it.name to it }, emptyList())
         }
 
         val knownTracks = dao.allTracks().associateBy { it.uri }
@@ -175,6 +205,7 @@ class LibraryRepository(
             val bookId = MediaFiles.bookId(book.relativePath)
             keepIds += bookId
             val sorted = book.audio.sortedWith { a, b -> NaturalOrder.compare(a.first, b.first) }
+            val shortTitles = ChapterNaming.chapterTitles(sorted.map { it.first.substringAfterLast('/') })
 
             var offset = 0L
             var author: String? = null
@@ -196,8 +227,9 @@ class LibraryRepository(
                     album = meta.album
                     embeddedArt = meta.art
                 }
-                val title = meta.title?.takeIf { it.isNotBlank() && sorted.size > 1 }
-                    ?: MediaFiles.stripExtension(relName.substringAfterLast('/'))
+                val title = shortTitles?.get(index)
+                    ?: meta.title?.takeIf { it.isNotBlank() && sorted.size > 1 }
+                    ?: ChapterNaming.clean(relName.substringAfterLast('/'))
                 TrackEntity(
                     bookId = bookId,
                     trackIndex = index,
@@ -214,6 +246,12 @@ class LibraryRepository(
                 val image = MediaFiles.pickCover(book.images) { it.name }
                 val saved = image?.let { covers.saveFromUri(bookId, DocumentsContract.buildDocumentUriUsingTree(tree, it.id)) } == true
                 if (!saved) embeddedArt?.let { covers.saveFromBytes(bookId, it) }
+                // Video with no cover image or embedded art: use a frame from the first file.
+                if (!covers.exists(bookId)) {
+                    sorted.firstOrNull()?.second?.takeIf { MediaFiles.isVideo(it.name, it.mime) }?.let { doc ->
+                        videoFrame(DocumentsContract.buildDocumentUriUsingTree(tree, doc.id))?.let { covers.saveBitmap(bookId, it) }
+                    }
+                }
             }
 
             // A single-file book is better titled by its album tag than its file name.
@@ -269,6 +307,21 @@ class LibraryRepository(
         } catch (e: Exception) {
             Log.w(TAG, "Could not read metadata for $uri", e)
             TrackMeta(0L, null, null, null, null)
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun videoFrame(uri: Uri): android.graphics.Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val durationUs = (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000
+            // A frame 10% in is less likely to be a black title card than the first frame.
+            retriever.getFrameAtTime(durationUs / 10, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not grab a video frame for $uri", e)
+            null
         } finally {
             runCatching { retriever.release() }
         }

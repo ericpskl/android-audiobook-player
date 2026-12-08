@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.material3.Surface
 import com.cyberstoics.audiobooks.ui.AudiobooksTheme
+import com.cyberstoics.audiobooks.ui.BookDetailScreen
 import com.cyberstoics.audiobooks.ui.LibraryScreen
 import com.cyberstoics.audiobooks.ui.MainViewModel
 import com.cyberstoics.audiobooks.ui.PlayerScreen
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
                         Screen.Settings -> SettingsScreen(vm)
                         Screen.SmbServers -> SmbServersScreen(vm)
                         is Screen.SmbBrowse -> SmbBrowseScreen(vm, screen.serverId, screen.path)
+                        is Screen.BookDetail -> BookDetailScreen(vm, screen.bookId)
                     }
                 }
             }

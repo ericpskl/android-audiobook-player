@@ -62,7 +62,7 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         SmbSession.open(server, store.password(server)).use { smb ->
             return if (isDir) {
                 val files = smb.walk(path)
-                    .filter { (_, e) -> MediaFiles.isAudio(e.name, null) || MediaFiles.isImage(e.name, null) }
+                    .filter { (_, e) -> MediaFiles.isPlayable(e.name, null) || MediaFiles.isImage(e.name, null) }
                     .map { (rel, e) -> Item(rel, e.size) { smb.open(e.path) } }
                 copyAll(root, bookName, files)
             } else {
@@ -90,13 +90,13 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 }
             }
             val mime = resolver.getType(uri)
-            if (!MediaFiles.isAudio(name, mime) && !MediaFiles.isImage(name, mime)) return@mapNotNull null
+            if (!MediaFiles.isPlayable(name, mime) && !MediaFiles.isImage(name, mime)) return@mapNotNull null
             Item(MediaFiles.safeFileName(name), size) {
                 resolver.openInputStream(uri) ?: throw IllegalStateException("Cannot open $name")
             }
         }
         try {
-            if (items.isEmpty()) return failure("None of the selected files are audio")
+            if (items.isEmpty()) return failure("None of the selected files are audio or video")
             // A single file becomes its own book at the library root; several files get a folder.
             return if (items.size == 1) copyAll(root, null, items) else copyAll(root, bookName, items)
         } finally {
@@ -121,8 +121,9 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 done += item.size
                 continue // Already imported.
             }
-            existing?.delete()
-            val dest = dir.createFile("application/octet-stream", fileName)
+            val partialName = ".$fileName.partial"
+            dir.findFile(partialName)?.delete()
+            val dest = dir.createFile("application/octet-stream", partialName)
                 ?: throw IllegalStateException("Cannot create $fileName")
             val label = "${i + 1}/${items.size}: $fileName"
             try {
@@ -145,6 +146,11 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             } catch (e: Exception) {
                 dest.delete() // Do not leave a partial file behind.
                 throw e
+            }
+            existing?.delete()
+            if (!dest.renameTo(fileName)) {
+                dest.delete()
+                throw IllegalStateException("Cannot rename downloaded $fileName")
             }
         }
         applicationContext.container.library.scan()

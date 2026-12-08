@@ -1,5 +1,6 @@
 package com.cyberstoics.audiobooks.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -28,6 +29,8 @@ data class BookEntity(
     val lastPlayedAt: Long = 0,
     val addedAt: Long = System.currentTimeMillis(),
     val finished: Boolean = false,
+    /** Starred by the user; shown first and under the Favorites filter. */
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
 )
 
 @Entity(
@@ -46,6 +49,17 @@ data class TrackEntity(
     val startOffsetMs: Long,
     val size: Long,
     val lastModified: Long,
+)
+
+/** A saved spot in a book, with an optional note. */
+@Entity(tableName = "bookmarks", indices = [Index("bookId")])
+data class BookmarkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val bookId: String,
+    val trackIndex: Int,
+    val positionMs: Long,
+    val comment: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
 )
 
 /** Overall position inside a book, across all of its tracks. */
