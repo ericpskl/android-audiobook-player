@@ -20,6 +20,19 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      # Sign every build with the same debug key so new APKs install over old ones
+      # and keep the app's data. Without the secret, Gradle makes a throwaway key.
+      - name: Restore stable debug signing key
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Using stable debug key"
+          else
+            echo "::warning::DEBUG_KEYSTORE_B64 secret not set; APK is signed with a new key and will not update an existing install"
+          fi
       - name: Build debug APK and run unit tests
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
       - uses: actions/upload-artifact@v4
