@@ -76,6 +76,19 @@ class LibraryRepository(
         resolver.takePersistableUriPermission(treeUri, flags)
         settings.setLibraryUri(treeUri)
         scanAsync()
+        if (settings.syncSourceUri.value != null) com.cyberstoics.audiobooks.importer.SyncWorker.syncNow(context)
+    }
+
+    /** Called after the user picks a cloud folder (such as Google Drive) to copy books from. */
+    fun setSyncFolder(treeUri: Uri?) {
+        val resolver = context.contentResolver
+        settings.syncSourceUri.value?.takeIf { it != treeUri }?.let { old ->
+            runCatching { resolver.releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        if (treeUri != null) resolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        settings.setSyncSourceUri(treeUri)
+        com.cyberstoics.audiobooks.importer.SyncWorker.schedule(context)
+        if (treeUri != null && settings.libraryUri.value != null) com.cyberstoics.audiobooks.importer.SyncWorker.syncNow(context)
     }
 
     fun hasLibraryAccess(): Boolean {
@@ -155,6 +168,7 @@ class LibraryRepository(
     private suspend fun doScan(tree: Uri) {
         val rootId = DocumentsContract.getTreeDocumentId(tree)
         val found = ArrayList<FoundBook>()
+        val looseFiles = ArrayList<Doc>()
         for (child in listChildren(tree, rootId)) {
             if (child.isDir) {
                 val audio = ArrayList<Pair<String, Doc>>()
@@ -163,8 +177,14 @@ class LibraryRepository(
                 val images = listChildren(tree, child.id).filter { !it.isDir && MediaFiles.isImage(it.name, it.mime) }
                 found += FoundBook(child.name, child.name, audio, images)
             } else if (MediaFiles.isPlayable(child.name, child.mime)) {
-                found += FoundBook(child.name, MediaFiles.stripExtension(child.name), listOf(child.name to child), emptyList())
+                looseFiles += child
             }
+        }
+        // Loose files that share a name, such as "Course ｜ Lecture 1 …", "Course ｜ Lecture 2 …",
+        // become one book with a chapter per file. Other loose files are books on their own.
+        for ((title, members) in ChapterNaming.group(looseFiles) { it.name }) {
+            val relativePath = if (members.size == 1) members.first().name else "series:${title.lowercase()}"
+            found += FoundBook(relativePath, title, members.map { it.name to it }, emptyList())
         }
 
         val knownTracks = dao.allTracks().associateBy { it.uri }
@@ -175,6 +195,7 @@ class LibraryRepository(
             val bookId = MediaFiles.bookId(book.relativePath)
             keepIds += bookId
             val sorted = book.audio.sortedWith { a, b -> NaturalOrder.compare(a.first, b.first) }
+            val shortTitles = ChapterNaming.chapterTitles(sorted.map { it.first.substringAfterLast('/') })
 
             var offset = 0L
             var author: String? = null
@@ -196,8 +217,9 @@ class LibraryRepository(
                     album = meta.album
                     embeddedArt = meta.art
                 }
-                val title = meta.title?.takeIf { it.isNotBlank() && sorted.size > 1 }
-                    ?: MediaFiles.stripExtension(relName.substringAfterLast('/'))
+                val title = shortTitles?.get(index)
+                    ?: meta.title?.takeIf { it.isNotBlank() && sorted.size > 1 }
+                    ?: ChapterNaming.clean(relName.substringAfterLast('/'))
                 TrackEntity(
                     bookId = bookId,
                     trackIndex = index,

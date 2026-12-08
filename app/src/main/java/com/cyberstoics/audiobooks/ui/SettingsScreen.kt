@@ -43,6 +43,13 @@ fun SettingsScreen(vm: MainViewModel) {
     val skipBack by s.skipBackSeconds.collectAsState()
     val skipForward by s.skipForwardSeconds.collectAsState()
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val syncUri by s.syncSourceUri.collectAsState()
+    val syncMobile by s.syncOnMobileData.collectAsState()
+    val lastSync by s.lastSyncAt.collectAsState()
+    val pickSyncFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.library.setSyncFolder(uri)
+    }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.library.setLibraryFolder(uri)
     }
@@ -69,6 +76,34 @@ fun SettingsScreen(vm: MainViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { pickFolder.launch(libraryUri) }) { Text("Change folder") }
                 OutlinedButton(onClick = { vm.library.scanAsync() }, enabled = libraryUri != null) { Text("Rescan") }
+            }
+
+            HorizontalDivider()
+            Section("Google Drive sync")
+            Text(if (syncUri == null) "Off" else describeTree(syncUri), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "Books in this cloud folder are copied to the library folder above, then played from the phone. " +
+                    "New or changed files are fetched every 6 hours and when you tap Sync now. " +
+                    "Books deleted from Drive stay on the phone." +
+                    if (lastSync > 0) "\nLast sync: " + android.text.format.DateUtils.getRelativeTimeSpanString(lastSync) else "",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { pickSyncFolder.launch(syncUri) }) { Text(if (syncUri == null) "Pick Drive folder" else "Change") }
+                if (syncUri != null) {
+                    OutlinedButton(onClick = { com.cyberstoics.audiobooks.importer.SyncWorker.syncNow(context) }) { Text("Sync now") }
+                    OutlinedButton(onClick = { vm.library.setSyncFolder(null) }) { Text("Stop") }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Sync on mobile data", style = MaterialTheme.typography.bodyLarge)
+                    Text("Off: downloads wait for Wi-Fi.", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = syncMobile, onCheckedChange = {
+                    s.setSyncOnMobileData(it)
+                    com.cyberstoics.audiobooks.importer.SyncWorker.schedule(context)
+                })
             }
 
             HorizontalDivider()

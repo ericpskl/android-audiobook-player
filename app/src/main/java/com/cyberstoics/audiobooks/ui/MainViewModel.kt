@@ -12,6 +12,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkQuery
+import com.cyberstoics.audiobooks.importer.SyncWorker
 import com.cyberstoics.audiobooks.container
 import com.cyberstoics.audiobooks.importer.ImportWorker
 import com.cyberstoics.audiobooks.playback.MediaIds
@@ -83,7 +85,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var ticker: Job? = null
 
     val importStatus: StateFlow<ImportStatus> =
-        WorkManager.getInstance(app).getWorkInfosByTagFlow(ImportWorker.TAG)
+        WorkManager.getInstance(app).getWorkInfosFlow(WorkQuery.fromTags(ImportWorker.TAG, SyncWorker.TAG))
             .map { infos -> toImportStatus(infos) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ImportStatus.None)
 
@@ -91,7 +93,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun toImportStatus(infos: List<WorkInfo>): ImportStatus {
         val running = infos.firstOrNull { it.state == WorkInfo.State.RUNNING }
-        val queued = infos.count { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
+        val queued = infos.count {
+            (it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED) && it.periodicityInfo == null
+        }
         if (running != null) {
             return ImportStatus.Running(
                 running.progress.getString(ImportWorker.PROGRESS_LABEL) ?: "Starting",

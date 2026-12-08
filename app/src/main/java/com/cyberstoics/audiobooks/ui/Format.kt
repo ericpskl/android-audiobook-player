@@ -21,6 +21,7 @@ fun formatHoursMinutes(ms: Long): String {
 /** Human-readable label for a SAF tree URI, such as "Internal storage/Audiobooks". */
 fun describeTree(uri: Uri?): String {
     if (uri == null) return "Not set"
+    if (uri.authority?.startsWith("com.google.android.apps.docs") == true) return "Google Drive folder"
     val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return uri.toString()
     val volume = docId.substringBefore(':')
     val path = docId.substringAfter(':', "")

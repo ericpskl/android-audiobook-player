@@ -53,6 +53,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +85,10 @@ fun LibraryScreen(vm: MainViewModel) {
 
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.library.setLibraryFolder(uri)
+    }
+    val syncUri by vm.settings.syncSourceUri.collectAsState()
+    val pickSyncFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.library.setSyncFolder(uri)
     }
     val pickDocs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
@@ -132,12 +139,10 @@ fun LibraryScreen(vm: MainViewModel) {
         Column(Modifier.padding(padding).fillMaxSize()) {
             StatusBanners(scan, importStatus, onDismissImportError = vm::dismissImportError)
             when {
-                libraryUri == null || !vm.library.hasLibraryAccess() -> EmptyState(
-                    title = "Choose your audiobook folder",
-                    body = "Pick the folder that holds your audiobooks. It can be on internal storage, an SD card or a USB drive. " +
-                        "Each sub-folder is one book, and single .m4b or .mp3 files work too. Video files play as audio only.",
-                    action = "Choose folder",
-                    onAction = { pickFolder.launch(null) },
+                libraryUri == null || !vm.library.hasLibraryAccess() -> Onboarding(
+                    syncFolderChosen = syncUri != null,
+                    onPickDrive = { pickSyncFolder.launch(null) },
+                    onPickLocal = { pickFolder.launch(null) },
                 )
                 books.isEmpty() && scan !is ScanState.Scanning -> EmptyState(
                     title = "No audiobooks yet",
@@ -215,6 +220,54 @@ private fun Banner(text: String, progress: Float?) {
             if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
         }
+    }
+}
+
+/**
+ * First run. Step 1 picks the Google Drive folder to sync from (optional);
+ * step 2 picks the folder on the phone that holds the downloaded copies.
+ */
+@Composable
+private fun Onboarding(syncFolderChosen: Boolean, onPickDrive: () -> Unit, onPickLocal: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Default.Cloud, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+        Text("Set up your library", style = MaterialTheme.typography.headlineSmall)
+
+        Text("1. Pick your Google Drive audiobook folder", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "In the next screen, open the menu, choose Drive, open your audiobooks folder and tap \"Use this folder\".\n\n" +
+                "How sync works:\n" +
+                "• Books are copied from Drive to this phone over Wi-Fi only, so listening never uses mobile data.\n" +
+                "• You always play the copy on the phone, so playback works offline and in the car.\n" +
+                "• The app checks Drive for new or changed files every 6 hours on Wi-Fi, and whenever you tap Sync now in Settings.\n" +
+                "• Deleting a book from Drive does not delete it from the phone.\n" +
+                "• Each sub-folder becomes one book. Files that share a name, like \"Course ｜ Lecture 1\" and \"Course ｜ Lecture 2\", " +
+                "become one book with a chapter per file. Video files play as audio only.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (syncFolderChosen) {
+            Text("Drive folder chosen.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            OutlinedButton(onClick = onPickDrive) { Text("Pick a different Drive folder") }
+        } else {
+            Button(onClick = onPickDrive) { Text("Pick Google Drive folder") }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (syncFolderChosen) "2. Choose where to keep the copies on this phone" else "Or: my books are already on this phone",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            if (syncFolderChosen) "Pick or create a folder on internal storage or an SD card, such as \"Audiobooks\". " +
+                "Downloaded books go here. Make sure it has room for your books."
+            else "Pick the folder that already holds your audiobooks. It can be on internal storage, an SD card or a USB drive.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (syncFolderChosen) Button(onClick = onPickLocal) { Text("Choose phone folder") }
+        else OutlinedButton(onClick = onPickLocal) { Text("Choose phone folder") }
     }
 }
 

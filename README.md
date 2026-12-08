@@ -12,6 +12,8 @@ A private Android audiobook player with Android Auto support.
   - **SMB/CIFS** (Windows shares, NAS): browse a share and import a folder as a book. SMB 2/3 only, signing required, SMB 3 encryption required by default.
   - **Google Drive** (and Downloads, OneDrive, Dropbox, etc.): uses the system file picker, so no Google sign-in or API keys are needed in the app.
 - **Video files play as audio only.** MP4, M4V, MKV, WebM, MOV, AVI, 3GP, TS and FLV files are treated like audio: the video track is never decoded, so battery use is the same as an audio file. A frame from the video is used as the cover when there is no cover image.
+- **Google Drive sync.** Pick a Drive folder; books are copied to the phone over Wi-Fi only (every 6 hours and on demand) and played from the local copy. Deleting from Drive never deletes from the phone.
+- **Loose files become chapters.** Files at the top of the library that share a name, such as `Course ｜ Lecture 1 - Intro.webm` and `Course ｜ Lecture 2 - …`, become one book with one chapter per file, in number order, with short chapter titles.
 - Playback speed, sleep timer (minutes or end of chapter), chapter list.
 
 ## Install
