@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.room.withTransaction
 import com.cyberstoics.audiobooks.data.AppDatabase
 import com.cyberstoics.audiobooks.data.BookEntity
+import com.cyberstoics.audiobooks.data.BookmarkEntity
 import com.cyberstoics.audiobooks.data.Settings
 import com.cyberstoics.audiobooks.data.TrackEntity
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +65,12 @@ class LibraryRepository(
     }
 
     suspend fun resetProgress(bookId: String) = dao.resetProgress(bookId)
+
+    fun observeBookmarks(bookId: String) = dao.observeBookmarks(bookId)
+    suspend fun addBookmark(bookId: String, trackIndex: Int, positionMs: Long, comment: String) =
+        dao.insertBookmark(BookmarkEntity(bookId = bookId, trackIndex = trackIndex, positionMs = positionMs, comment = comment.trim()))
+    suspend fun updateBookmark(id: Long, comment: String) = dao.updateBookmarkComment(id, comment.trim())
+    suspend fun deleteBookmark(id: Long) = dao.deleteBookmark(id)
 
     /** Called after the user picks a library folder with ACTION_OPEN_DOCUMENT_TREE. */
     fun setLibraryFolder(treeUri: Uri) {

@@ -19,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cyberstoics.audiobooks.data.BookmarkEntity
 import com.cyberstoics.audiobooks.data.TrackEntity
 import com.cyberstoics.audiobooks.playback.SleepState
 import kotlinx.coroutines.delay
@@ -78,6 +81,12 @@ fun PlayerScreen(vm: MainViewModel) {
     val skipForward by vm.settings.skipForwardSeconds.collectAsState()
 
     var showChapters by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    // Position captured when the bookmark button is tapped, so typing a note doesn't move it.
+    var newBookmark by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+    var editing by remember { mutableStateOf<BookmarkEntity?>(null) }
+    val bookmarks by remember(bookId) { bookId?.let { vm.library.observeBookmarks(it) } ?: flowOf(emptyList()) }
+        .collectAsState(initial = emptyList())
     var speedMenu by remember { mutableStateOf(false) }
     var sleepMenu by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
@@ -89,6 +98,12 @@ fun PlayerScreen(vm: MainViewModel) {
                 title = {},
                 navigationIcon = { IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
+                    if (bookId != null) {
+                        IconButton(onClick = { newBookmark = player.chapterIndex to player.positionMs }) {
+                            Icon(Icons.Default.BookmarkAdd, "Add bookmark")
+                        }
+                        IconButton(onClick = { showBookmarks = true }) { Icon(Icons.Default.Bookmarks, "Bookmarks") }
+                    }
                     if (player.chapterCount > 1) {
                         IconButton(onClick = { showChapters = true }) { Icon(Icons.AutoMirrored.Filled.List, "Chapters") }
                     }
@@ -212,6 +227,38 @@ fun PlayerScreen(vm: MainViewModel) {
                 }
             }
         }
+    }
+
+    newBookmark?.let { (track, pos) ->
+        BookmarkNoteDialog(
+            title = "Add bookmark",
+            where = bookmarkPlace(tracks, track, pos),
+            initial = "",
+            onDismiss = { newBookmark = null },
+            onSave = { note ->
+                bookId?.let { vm.addBookmark(it, track, pos, note) }
+                newBookmark = null
+            },
+        )
+    }
+    if (showBookmarks) {
+        BookmarksDialog(
+            bookmarks = bookmarks,
+            tracks = tracks,
+            onDismiss = { showBookmarks = false },
+            onJump = { b -> showBookmarks = false; vm.jumpTo(b.trackIndex, b.positionMs) },
+            onEdit = { b -> editing = b },
+            onDelete = { b -> vm.deleteBookmark(b.id) },
+        )
+    }
+    editing?.let { b ->
+        BookmarkNoteDialog(
+            title = "Edit bookmark",
+            where = bookmarkPlace(tracks, b.trackIndex, b.positionMs),
+            initial = b.comment,
+            onDismiss = { editing = null },
+            onSave = { note -> vm.updateBookmark(b.id, note); editing = null },
+        )
     }
 
     if (showChapters) {

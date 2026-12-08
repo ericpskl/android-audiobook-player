@@ -191,6 +191,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Saves a bookmark at a position captured when the user tapped the bookmark button. */
+    fun addBookmark(bookId: String, trackIndex: Int, positionMs: Long, comment: String) {
+        viewModelScope.launch { library.addBookmark(bookId, trackIndex, positionMs, comment) }
+    }
+
+    fun updateBookmark(id: Long, comment: String) {
+        viewModelScope.launch { library.updateBookmark(id, comment) }
+    }
+
+    fun deleteBookmark(id: Long) {
+        viewModelScope.launch { library.deleteBookmark(id) }
+    }
+
+    /** Jumps to a bookmark in the book that is loaded and starts playing. */
+    fun jumpTo(trackIndex: Int, positionMs: Long) {
+        val c = controller ?: return
+        if (trackIndex in 0 until c.mediaItemCount) {
+            c.seekTo(trackIndex, positionMs)
+            c.play()
+        }
+    }
+
     fun setSpeed(speed: Float) {
         controller?.setPlaybackSpeed(speed)
         settings.setSpeed(speed)

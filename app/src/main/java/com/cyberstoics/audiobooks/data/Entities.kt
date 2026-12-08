@@ -48,6 +48,17 @@ data class TrackEntity(
     val lastModified: Long,
 )
 
+/** A saved spot in a book, with an optional note. */
+@Entity(tableName = "bookmarks", indices = [Index("bookId")])
+data class BookmarkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val bookId: String,
+    val trackIndex: Int,
+    val positionMs: Long,
+    val comment: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
 /** Overall position inside a book, across all of its tracks. */
 fun BookEntity.overallPositionMs(tracks: List<TrackEntity>): Long {
     val offset = tracks.getOrNull(currentTrack)?.startOffsetMs ?: 0L
